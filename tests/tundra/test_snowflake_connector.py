@@ -788,13 +788,13 @@ class TestApplicationRoles:
             }
         }
 
-    @pytest.mark.parametrize("role", ["ACCOUNTADMIN", "accountadmin"])
-    def test_show_grants_to_role_skips_accountadmin_application_roles(
-        self, role, mocker
-    ):
+    @pytest.mark.parametrize(
+        "role", ["ACCOUNTADMIN", "accountadmin", "GLOBALORGADMIN", "globalorgadmin"]
+    )
+    def test_show_grants_to_role_skips_system_application_roles(self, role, mocker):
         """
-        The SNOWFLAKE application grants its roles to ACCOUNTADMIN itself, so they are
-        never recorded, and never revoked.
+        The SNOWFLAKE application grants its roles to ACCOUNTADMIN and GLOBALORGADMIN
+        itself, so they are never recorded, and never revoked.
         """
         mocker.patch("sqlalchemy.create_engine")
         conn = SnowflakeConnector()

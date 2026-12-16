@@ -73,11 +73,13 @@ DATABASE_ROLE_GRANT_TYPE = "database role"
 # as application roles, which GRANT DATABASE ROLE cannot reach.
 APPLICATION_ROLE_GRANT_TYPE = "application role"
 
-# The SNOWFLAKE application grants its roles to ACCOUNTADMIN itself, and SECURITYADMIN
-# can't revoke them, so ACCOUNTADMIN's application roles are never read. The grantor
-# can't tell them apart: Snowflake reports the application as granted_by on every
-# application role grant, including the ones tundra makes.
-SYSTEM_APPLICATION_ROLE_GRANTEES = frozenset({ObjectName.single("ACCOUNTADMIN")})
+# The SNOWFLAKE application grants its roles to ACCOUNTADMIN, and in an organization
+# account to GLOBALORGADMIN, itself. SECURITYADMIN can't revoke them, so these roles'
+# application roles are never read. The grantor can't tell them apart: Snowflake reports
+# the application as granted_by on every application role grant, including tundra's.
+SYSTEM_APPLICATION_ROLE_GRANTEES = frozenset(
+    {ObjectName.single("ACCOUNTADMIN"), ObjectName.single("GLOBALORGADMIN")}
+)
 
 
 def is_system_application_role_grantee(role: ObjectName) -> bool:
