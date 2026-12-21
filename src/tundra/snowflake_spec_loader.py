@@ -744,6 +744,7 @@ class SnowflakeSpecLoader:
             account_grants_to_role=self.account_grants_to_role,
             application_roles=self.entities["application_role_refs"],
             tags_on_user=self.tags_on_user,
+            tag_list_format=self.entities["tag_list_format"],
         )
 
         click.secho("Generating permission Queries:", fg="green")
@@ -754,6 +755,7 @@ class SnowflakeSpecLoader:
         for entity_type, entry in self.spec.items():
             if entity_type in [
                 "require-owner",
+                "tag-list-format",
                 "databases",
                 "warehouses",
                 "integrations",

@@ -13,6 +13,12 @@ SNOWFLAKE_SPEC_SCHEMA = """
         required: False
         default: False
 
+    tag-list-format:
+        type: string
+        required: False
+        allowed:
+            - json
+
     databases:
         type: list
         schema:
@@ -237,7 +243,11 @@ SNOWFLAKE_SPEC_USER_SCHEMA = r"""
             type: string
             regex: '^[^.\s]+\.[^.\s]+\.[^.\s]+$'
         valuesrules:
-            type: string
+            anyof:
+                - type: string
+                - type: list
+                  schema:
+                      type: string
     type:
         type: string
         required: False

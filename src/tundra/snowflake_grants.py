@@ -1,3 +1,4 @@
+import json
 from typing import (
     Any,
     Dict,
@@ -144,6 +145,7 @@ class SnowflakeGrantsGenerator:
         account_grants_to_role: Optional[Mapping[Any, Mapping[str, Any]]] = None,
         application_roles: Optional[Iterable[Name]] = None,
         tags_on_user: Optional[Mapping[Any, Mapping[Any, str]]] = None,
+        tag_list_format: Optional[str] = None,
     ) -> None:
         """
         Initializes a grants generator, used to generate SQL for generating grants
@@ -168,6 +170,8 @@ class SnowflakeGrantsGenerator:
         tags_on_user: a dict, mapping each user to the tags set directly on it and
             their values, keyed by tag name.
             e.g. {'user_name': {'cost_management.tags.team': 'marketing'}}
+        tag_list_format: how a list-valued user tag is written into its single string
+            value, from the spec's tag-list-format. 'json' writes a JSON array.
 
         Names can be ObjectNames or spellings of them, read with the constructor for
         their kind. Roles and users are looked up as ObjectName keys, which a str key
@@ -179,6 +183,7 @@ class SnowflakeGrantsGenerator:
         self.conn = conn or SnowflakeConnector()
         self.account_grants_to_role = account_grants_to_role or {}
         self.tags_on_user = tags_on_user or {}
+        self.tag_list_format = tag_list_format
         self.application_roles = frozenset(
             map(ObjectName.role_reference, application_roles or ())
         )
@@ -1927,7 +1932,7 @@ class SnowflakeGrantsGenerator:
             for tag, value in self.tags_on_user.get(user_name, {}).items()
         }
         spec_tags = {
-            ObjectName(tag): value.upper()
+            ObjectName(tag): self._tag_value(value)
             for tag, value in config.get("tags", {}).items()
         }
 
@@ -1942,6 +1947,18 @@ class SnowflakeGrantsGenerator:
             sql_commands.append(PlannedCommand(False, UserTag("unset", user_name, tag)))
 
         return sql_commands
+
+    def _tag_value(self, value: Union[str, List[str]]) -> str:
+        """
+        A spec tag value as the string Snowflake stores, upper case. A list is written
+        in the spec's tag-list-format; items are upper-cased before serialising so
+        escapes in the output keep their case.
+        """
+        if isinstance(value, str):
+            return value.upper()
+        if self.tag_list_format == "json":
+            return json.dumps([item.upper() for item in value], separators=(",", ":"))
+        raise ValueError(f"A list tag value needs tag-list-format set: {value!r}")
 
     def _generate_ownership_grant_database(
         self, role: str, database_refs: List[str]
