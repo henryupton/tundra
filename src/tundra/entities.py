@@ -52,6 +52,7 @@ class EntitySchema(TypedDict):
     external_volumes: Set[ObjectName]
     external_volume_refs: Set[ObjectName]
     require_owner: bool
+    tag_list_format: Optional[str]
 
 
 def _database_names(spellings: Iterable[str]) -> Set[ObjectName]:
@@ -105,6 +106,7 @@ class EntityGenerator:
             "external_volumes": set(),
             "external_volume_refs": set(),
             "require_owner": False,
+            "tag_list_format": None,
         }
         self.error_messages: List[str] = []
         self._name_errors: List[str] = []
@@ -291,6 +293,7 @@ class EntityGenerator:
             if entity_type == "require-owner"
         ]
         self.entities["require_owner"] = require_owner == [True]
+        self.entities["tag_list_format"] = self.spec.get("tag-list-format")
 
         self.generate_implicit_refs_from_schemas()
         self.generate_implicit_refs_from_tables()
@@ -422,6 +425,21 @@ class EntityGenerator:
         if entities["require_owner"]:
             error_messages.extend(self.check_entities_define_owner())
 
+        if not entities["tag_list_format"]:
+            error_messages.extend(self.check_user_tags_are_scalar())
+
+        return error_messages
+
+    def check_user_tags_are_scalar(self) -> List[str]:
+        error_messages = []
+        for user_entry in self.spec.get("users") or []:
+            for user_name, config in user_entry.items():
+                for tag, value in ((config or {}).get("tags") or {}).items():
+                    if isinstance(value, list):
+                        error_messages.append(
+                            f"Spec Error: Tag {tag} on user {user_name} is a list "
+                            "and tag-list-format is not set!"
+                        )
         return error_messages
 
     def check_entities_define_owner(self) -> List[str]:

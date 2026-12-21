@@ -141,6 +141,7 @@ users:
         week_start: 1
       tags:
         cost_management.tags.team: data  # fully qualified tag: value
+        governance.tags.data_access: [finance, payroll]  # a list needs tag-list-format
 ```
 
 - `has_password: true` rewrites `type: service` to `legacy_service`, since Snowflake won't let a `SERVICE` user hold
@@ -153,6 +154,9 @@ users:
   key. Users not in the spec are left alone. Values are case-insensitive and set upper case, like `type`, so a
   tag with allowed values needs them upper case. The tags must already exist, and the role Tundra runs as needs
   `APPLY TAG` on the account and a warehouse, which `TAG_REFERENCES` needs to run.
+- A tag value can be a list when the spec sets `tag-list-format: json` at the top level. Snowflake holds one value
+  per tag, so Tundra writes the list as a compact JSON array, items upper case: `[finance, payroll]` sets
+  `'["FINANCE","PAYROLL"]'`. Order is kept as written. Without the setting, a list is a spec error.
 - `default_role`, `default_warehouse` and `default_namespace` are sent quoted, in the case their names resolve to
   under [Names](#names): `default_role: analyst` sets `"ANALYST"`, and `default_role: gitlab-ci` sets `"gitlab-ci"`.
   `display_name`, `first_name`, `middle_name`, `last_name`, `email` and `comment` are sent as written, in single

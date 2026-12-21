@@ -67,7 +67,7 @@ class UserSchema(UserSchemaBase, total=False):
     default_secondary_roles: List[str]
     type: str
     parameters: Dict[str, Any]
-    tags: Dict[str, str]
+    tags: Dict[str, Union[str, List[str]]]
 
 
 # size is optional: adaptive warehouses (Snowflake-managed sizing) have none.
@@ -103,4 +103,5 @@ class TundraSpecSchemaBase(TypedDict):
 class TundraSpecSchema(TundraSpecSchemaBase, total=False):
     version: str
     require_owner: bool
+    tag_list_format: str
     external_volumes: List[Dict[str, ExternalVolumeSchema]]
