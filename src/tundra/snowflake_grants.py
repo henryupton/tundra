@@ -42,6 +42,7 @@ from tundra.operations import (
     UserTag,
     sql_literal,
 )
+from tundra.properties import Property, changed_properties
 
 # isort: split
 # The templates the operations render, kept importable from here
@@ -146,6 +147,7 @@ class SnowflakeGrantsGenerator:
         application_roles: Optional[Iterable[Name]] = None,
         tags_on_user: Optional[Mapping[Any, Mapping[Any, str]]] = None,
         tag_list_format: Optional[str] = None,
+        user_properties: Optional[Mapping[Any, Mapping[str, Any]]] = None,
     ) -> None:
         """
         Initializes a grants generator, used to generate SQL for generating grants
@@ -172,6 +174,10 @@ class SnowflakeGrantsGenerator:
             e.g. {'user_name': {'cost_management.tags.team': 'marketing'}}
         tag_list_format: how a list-valued user tag is written into its single string
             value, from the spec's tag-list-format. 'json' writes a JSON array.
+        user_properties: a dict, mapping each user to the ALTER USER properties SHOW
+            USERS reports, as SnowflakeConnector.show_user_properties reads them. A
+            user's ALTER USER sends only the properties that differ, and plans as
+            skipped when none do. A user missing from it gets every property.
 
         Names can be ObjectNames or spellings of them, read with the constructor for
         their kind. Roles and users are looked up as ObjectName keys, which a str key
@@ -184,6 +190,7 @@ class SnowflakeGrantsGenerator:
         self.account_grants_to_role = account_grants_to_role or {}
         self.tags_on_user = tags_on_user or {}
         self.tag_list_format = tag_list_format
+        self.user_properties = user_properties or {}
         self.application_roles = frozenset(
             map(ObjectName.role_reference, application_roles or ())
         )
@@ -1821,19 +1828,21 @@ class SnowflakeGrantsGenerator:
         Returns the SQL commands generated as a List
         """
         sql_commands: List[Any] = []
-        alter_privileges: List[Any] = []
+        alter_privileges: List[Property] = []
         if self.ignore_memberships:
             return sql_commands
 
         if "can_login" in config:
-            if config.get("can_login"):
-                alter_privileges.append("DISABLED = FALSE")
-            else:
-                alter_privileges.append("DISABLED = TRUE")
+            disabled = not config.get("can_login")
+            alter_privileges.append(
+                Property(f"DISABLED = {str(disabled).upper()}", "disabled", disabled)
+            )
 
         if "has_password" in config:
             if not config.get("has_password"):
-                alter_privileges.append("PASSWORD = NULL")
+                alter_privileges.append(
+                    Property("PASSWORD = NULL", "has_password", False)
+                )
 
         identifiers = [
             "default_warehouse",
@@ -1854,7 +1863,14 @@ class SnowflakeGrantsGenerator:
             if other in config:
                 property_name = str.upper(other)
                 property_value = config.get(other)
-                alter_privileges.append(f"{property_name} = '{property_value}'")
+                # SHOW USERS has no middle_name column, so it's always sent
+                alter_privileges.append(
+                    Property(
+                        f"{property_name} = '{property_value}'",
+                        None if other == "middle_name" else other,
+                        str(property_value),
+                    )
+                )
 
         for identifier in identifiers:
             if identifier in config:
@@ -1866,7 +1882,9 @@ class SnowflakeGrantsGenerator:
                     if identifier == "default_namespace"
                     else ObjectName.single(property_value)
                 )
-                alter_privileges.append(f"{property_name} = {name.quoted}")
+                alter_privileges.append(
+                    Property(f"{property_name} = {name.quoted}", identifier, name)
+                )
 
         # Handle user type with validation (case-insensitive)
         user_type = config.get("type", "PERSON").upper()
@@ -1881,26 +1899,40 @@ class SnowflakeGrantsGenerator:
                 f"Invalid user type '{config.get('type')}'. "
                 f"Must be one of: {', '.join(allowed_types)} (case-insensitive)"
             )
-        alter_privileges.append(f"TYPE = '{user_type}'")
+        alter_privileges.append(Property(f"TYPE = '{user_type}'", "type", user_type))
 
         secondary_roles = config.get("default_secondary_roles", [])
         roles_list = ", ".join(map(self._sql_parameter_literal, secondary_roles))
-        alter_privileges.append(f"DEFAULT_SECONDARY_ROLES = ({roles_list})")
+        alter_privileges.append(
+            Property(
+                f"DEFAULT_SECONDARY_ROLES = ({roles_list})",
+                "default_secondary_roles",
+                tuple(sorted(str(role).upper() for role in secondary_roles)),
+            )
+        )
 
         # Session parameters (TIMEZONE, WEEK_START, ...). The spec schema allow-lists the
-        # keys and types, so formatting only has to follow the Python type.
+        # keys and types, so formatting only has to follow the Python type. SHOW USERS
+        # doesn't report them, so they're always sent.
         for parameter, value in config.get("parameters", {}).items():
             alter_privileges.append(
-                f"{parameter.upper()} = {self._sql_parameter_literal(value)}"
+                Property(f"{parameter.upper()} = {self._sql_parameter_literal(value)}")
             )
         if alter_privileges:
+            user_name = ObjectName.single(user)
+            changes = changed_properties(
+                alter_privileges, self.user_properties.get(user_name)
+            )
+            # A user already as the spec describes plans as skipped, every clause shown
             sql_commands.append(
                 PlannedCommand(
-                    False,
+                    not changes,
                     SqlStatement(
                         ALTER_USER_TEMPLATE.format(
-                            user_name=ObjectName.single(user),
-                            privileges=", ".join(alter_privileges),
+                            user_name=user_name,
+                            privileges=", ".join(
+                                prop.clause for prop in changes or alter_privileges
+                            ),
                         )
                     ),
                 )

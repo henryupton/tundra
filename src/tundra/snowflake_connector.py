@@ -503,6 +503,45 @@ class Executed(NamedTuple):
     error: Optional[Exception] = None
 
 
+_USER_TEXT_COLUMNS = ("display_name", "first_name", "last_name", "email", "comment")
+_USER_FLAG_COLUMNS = ("disabled", "has_password")
+_USER_NAME_COLUMNS = ("default_warehouse", "default_namespace", "default_role")
+
+
+def _user_properties(row: Mapping[str, Any]) -> Dict[str, Any]:
+    """
+    A SHOW USERS row's ALTER USER properties. Names come back canonical and unquoted
+    (RAW.NEWVATO), flags as 'true' or 'false', secondary roles as a JSON list ('[]').
+    """
+    properties: Dict[str, Any] = {}
+    for column in _USER_TEXT_COLUMNS:
+        if column in row:
+            properties[column] = row[column] or ""
+    for column in _USER_FLAG_COLUMNS:
+        if row.get(column) is not None:
+            properties[column] = str(row[column]).lower() == "true"
+    for column in _USER_NAME_COLUMNS:
+        value = row.get(column)
+        if column in row and not value:
+            properties[column] = None
+        elif value and '"' not in value:
+            try:
+                properties[column] = ObjectName.from_canonical(*value.split("."))
+            except InvalidNameError:
+                pass
+    if "type" in row:
+        properties["type"] = (row["type"] or "").upper()
+    try:
+        roles = json.loads(row["default_secondary_roles"])
+    except (KeyError, TypeError, ValueError):
+        roles = None
+    if isinstance(roles, list):
+        properties["default_secondary_roles"] = tuple(
+            sorted(str(role).upper() for role in roles)
+        )
+    return properties
+
+
 class _BufferedResult:
     """Holds fully-fetched rows so callers can read them after the DB
     connection has been returned to the pool. Preserves the subset of the
@@ -1285,6 +1324,19 @@ class SnowflakeConnector:
                 result["tag_database"], result["tag_schema"], result["tag_name"]
             ): result["tag_value"]
             for result in results
+        }
+
+    def show_user_properties(self) -> Dict[ObjectName, Dict[str, Any]]:
+        """
+        The ALTER USER properties SHOW USERS reports, by user, in the form
+        SnowflakeGrantsGenerator compares them in. A column the row lacks, or a value
+        that can't be read, is left out, so the property is always sent. Read through
+        SQL: the REST model fills in defaults for fields its listing leaves out, which
+        would read as a value Snowflake holds.
+        """
+        return {
+            ObjectName.from_canonical(row["name"]): _user_properties(row)
+            for row in self.run_query("SHOW USERS").fetchall()
         }
 
     def get_current_user(self) -> ObjectName:
