@@ -161,6 +161,9 @@ users:
   under [Names](#names): `default_role: analyst` sets `"ANALYST"`, and `default_role: gitlab-ci` sets `"gitlab-ci"`.
   `display_name`, `first_name`, `middle_name`, `last_name`, `email` and `comment` are sent as written, in single
   quotes. Tundra doesn't escape or check them, so a value with a `'` breaks the `ALTER USER` statement.
+- `ALTER USER` sends only the properties whose value differs from what `SHOW USERS` reports, read once per run, so a
+  user that already matches the spec plans as `[SKIPPED]`. `SHOW USERS` doesn't report `middle_name` or
+  `parameters`, so Tundra sends those on every run, and a user missing from `SHOW USERS` gets every property.
 
 ## Spec directories
 

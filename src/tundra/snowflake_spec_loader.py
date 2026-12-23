@@ -158,6 +158,7 @@ class SnowflakeSpecLoader:
         self.grants_to_role: Dict[ObjectName, Any] = {}
         self.roles_granted_to_user: Dict[ObjectName, Any] = {}
         self.tags_on_user: Dict[ObjectName, Dict[ObjectName, str]] = {}
+        self.user_properties: Dict[ObjectName, Dict[str, Any]] = {}
         self.account_grants_to_role: Dict[ObjectName, Dict[str, Any]] = {}
 
         if not spec_test:
@@ -590,6 +591,10 @@ class SnowflakeSpecLoader:
             zip(map(ObjectName.single, user_entities), tag_results)
         )
 
+        # One SHOW USERS for every user's properties, so an unchanged user isn't altered
+        if user_entities:
+            self.user_properties = conn.show_user_properties()
+
     def get_privileges_from_snowflake_server(
         self,
         conn: Optional[SnowflakeConnector] = None,
@@ -745,6 +750,7 @@ class SnowflakeSpecLoader:
             application_roles=self.entities["application_role_refs"],
             tags_on_user=self.tags_on_user,
             tag_list_format=self.entities["tag_list_format"],
+            user_properties=self.user_properties,
         )
 
         click.secho("Generating permission Queries:", fg="green")

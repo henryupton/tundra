@@ -89,6 +89,9 @@ class MockSnowflakeConnector(SnowflakeConnector):
     def show_tags_on_user(self, user: str) -> Dict[str, str]:
         return {}
 
+    def show_user_properties(self) -> Dict[str, Dict[str, Any]]:
+        return {}
+
     def get_current_user(self) -> str:
         return ""
 
